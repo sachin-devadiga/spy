@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy"
+    content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src *; media-src *;" />
+  <title>SPY Remote Desktop</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+<!-- ══════════════════════════════════════════════════════
+     CONNECTION REQUEST POPUP (overlays everything)
+══════════════════════════════════════════════════════ -->
+<div id="connection-popup" class="popup-overlay hidden">
+  <div class="popup-card">
+    <div class="popup-icon">🔗</div>
+    <h2 class="popup-title">Connection Request</h2>
+    <p class="popup-desc">
+      Device <strong id="popup-requester-id">ABC123456</strong> wants to
+      access your computer.
+    </p>
+    <div class="popup-permissions" id="popup-permissions"></div>
+    <label class="trust-label">
+      <input type="checkbox" id="popup-trust-check" />
+      <span>Trust this device (auto-connect next time)</span>
+    </label>
+    <div class="popup-actions">
+      <button id="btn-reject" class="btn btn-danger">✗ Reject</button>
+      <button id="btn-accept" class="btn btn-success">✓ Allow Access</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════
+     ACTIVE SESSION INDICATOR BAR (always visible when connected)
+══════════════════════════════════════════════════════ -->
+<div id="session-bar" class="session-bar hidden">
+  <div class="session-bar-left">
+    <span class="pulse-dot"></span>
+    <span id="session-bar-label">Screen sharing active — <strong id="session-bar-peer">—</strong></span>
+  </div>
+  <button id="btn-disconnect-bar" class="btn btn-danger btn-sm">⏹ Disconnect</button>
+</div>
+
+<!-- ══════════════════════════════════════════════════════
+     MAIN APP LAYOUT
+══════════════════════════════════════════════════════ -->
+<div class="app-layout">
+
+  <!-- SIDEBAR -->
+  <aside class="sidebar">
+    <div class="sidebar-logo">
+      <span class="logo-icon">⚡</span>
+      <span class="logo-text">SPY</span>
+    </div>
+    <nav class="sidebar-nav">
+      <button class="nav-item active" data-view="home" id="nav-home">
+        <span class="nav-icon">🏠</span><span>Home</span>
+      </button>
+      <button class="nav-item" data-view="sessions" id="nav-sessions">
+        <span class="nav-icon">📡</span><span>Sessions</span>
+      </button>
+      <button class="nav-item" data-view="trusted" id="nav-trusted">
+        <span class="nav-icon">🛡️</span><span>Trusted</span>
+      </button>
+      <button class="nav-item" data-view="files" id="nav-files">
+        <span class="nav-icon">📁</span><span>Files</span>
+      </button>
+      <button class="nav-item" data-view="logs" id="nav-logs">
+        <span class="nav-icon">📋</span><span>Logs</span>
+      </button>
+    </nav>
+    <div class="sidebar-footer">
+      <div class="device-status" id="sidebar-status">
+        <span class="status-dot offline"></span>
+        <span id="status-label">Offline</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- MAIN CONTENT -->
+  <main class="main-content">
+
+    <!-- ── HOME VIEW ────────────────────────────────────────── -->
+    <div id="view-home" class="view active">
+
+      <!-- Setup / Auth section (shown before login) -->
+      <div id="auth-section" class="card glass">
+        <h2 class="card-title">Get Started</h2>
+        <p class="card-subtitle">Register your device or enter your OTP to authenticate.</p>
+        <div class="input-row">
+          <input id="input-device-id" type="text" class="input" placeholder="Your Device ID (auto-filled after register)" readonly />
+          <button id="btn-register" class="btn btn-primary">Register Device</button>
+        </div>
+        <div class="input-row">
+          <input id="input-otp" type="text" class="input" placeholder="Enter OTP" maxlength="6" />
+          <button id="btn-get-otp" class="btn btn-secondary">Get OTP</button>
+          <button id="btn-verify-otp" class="btn btn-primary">Verify</button>
+        </div>
+        <div id="auth-message" class="message hidden"></div>
+      </div>
+
+      <!-- Main panel (shown after login) -->
+      <div id="main-panel" class="hidden">
+        <div class="panel-top">
+          <!-- YOUR ID CARD -->
+          <div class="card glass id-card">
+            <p class="label">Your Device ID</p>
+            <div class="device-id-display" id="display-device-id">—</div>
+            <button class="btn btn-sm btn-ghost" id="btn-copy-id">📋 Copy</button>
+            <div class="otp-display-row">
+              <p class="label">Session OTP</p>
+              <div class="otp-badge" id="display-otp">——————</div>
+              <button class="btn btn-sm btn-ghost" id="btn-refresh-otp">🔄 Refresh</button>
+            </div>
+          </div>
+
+          <!-- CONNECT TO REMOTE CARD -->
+          <div class="card glass connect-card">
+            <p class="label">Connect to Remote Device</p>
+            <input id="input-partner-id" type="text" class="input input-lg" placeholder="Enter Partner ID (e.g. A1B2C3D4E)" maxlength="9" />
+            <button id="btn-connect" class="btn btn-primary btn-lg">Connect →</button>
+            <div id="connect-message" class="message hidden"></div>
+          </div>
+        </div>
+
+        <!-- ACTIVE SESSION (remote screen viewer) -->
+        <div id="remote-viewer" class="card glass hidden">
+          <div class="viewer-header">
+            <div class="viewer-status">
+              <span class="pulse-dot"></span>
+              <span>Live — <strong id="viewer-peer-id">—</strong></span>
+            </div>
+            <div class="viewer-actions">
+              <button id="btn-toggle-control" class="btn btn-sm btn-secondary">🖱️ Enable Control</button>
+              <button id="btn-open-chat" class="btn btn-sm btn-ghost">💬 Chat</button>
+              <button id="btn-end-session" class="btn btn-sm btn-danger">⏹ End</button>
+            </div>
+          </div>
+          <div class="viewer-wrap">
+            <video id="remote-video" autoplay playsinline muted></video>
+          </div>
+          <!-- Chat panel -->
+          <div id="chat-panel" class="chat-panel hidden">
+            <div id="chat-messages" class="chat-messages"></div>
+            <div class="chat-input-row">
+              <input id="chat-input" type="text" class="input" placeholder="Type a message..." />
+              <button id="btn-send-chat" class="btn btn-primary btn-sm">Send</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── SESSIONS VIEW ──────────────────────────────────────── -->
+    <div id="view-sessions" class="view">
+      <h2 class="view-title">Active Sessions</h2>
+      <div id="sessions-list" class="list-container">
+        <p class="empty-state">No active sessions</p>
+      </div>
+      <h2 class="view-title mt">Session History</h2>
+      <div id="history-list" class="list-container"></div>
+    </div>
+
+    <!-- ── TRUSTED DEVICES VIEW ───────────────────────────────── -->
+    <div id="view-trusted" class="view">
+      <h2 class="view-title">Trusted Devices</h2>
+      <p class="view-subtitle">Devices that can connect to you without OTP.</p>
+      <div id="trusted-list" class="list-container">
+        <p class="empty-state">No trusted devices</p>
+      </div>
+    </div>
+
+    <!-- ── FILE TRANSFER VIEW ─────────────────────────────────── -->
+    <div id="view-files" class="view">
+      <h2 class="view-title">File Transfer</h2>
+      <div class="drop-zone" id="drop-zone">
+        <p>📂 Drag &amp; Drop files here or</p>
+        <button class="btn btn-secondary" id="btn-pick-files">Browse Files</button>
+      </div>
+      <div id="upload-progress" class="progress-container hidden">
+        <div class="progress-bar-wrap">
+          <div class="progress-bar" id="progress-bar"></div>
+        </div>
+        <p id="progress-label">0%</p>
+      </div>
+      <h3 class="view-title mt">Your Uploaded Files</h3>
+      <div id="files-list" class="list-container"></div>
+    </div>
+
+    <!-- ── LOGS VIEW ──────────────────────────────────────────── -->
+    <div id="view-logs" class="view">
+      <h2 class="view-title">Activity Logs</h2>
+      <div id="logs-list" class="list-container logs-container"></div>
+    </div>
+
+  </main>
+</div>
+
+<script src="app.js"></script>
+<script src="app2.js"></script>
+</body>
+</html>
